@@ -11,6 +11,7 @@ This is a waste collection schedule integration for the Avfallsapp API. Avfallsa
 - `sigtuna`: Sigtuna (Sivab)
 - `teknikivast`: Teknik i Väst (Arvika/Eda)
 - `nodra`: Nodra (Norrköping)
+- `tyreso`: Tyresö
 <!--End of service section-->
 
 ## Current un-supported service providers (Cities)
@@ -110,6 +111,64 @@ waste_collection_schedule:
         service_provider: nodra
         api_key: <your device ID from the Nodra app>
 ```
+
+Support for Tyresö's municipality waste collection schedule.
+
+The `Authorization: Bearer` client token Tyresö requires is baked into the
+source, so the integration can register a device for you. You do **not** need
+to supply a `token`, and you can let it generate the device ID itself — just
+give it a `street_address` (easiest via the UI, see
+[Using configuration](#using-configuration)):
+
+```yaml
+waste_collection_schedule:
+  sources:
+    - name: avfallsapp_se
+      args:
+        service_provider: tyreso
+        street_address: <your street address>
+```
+
+Alternatively, reuse the device ID (Enhets-ID) from the mobile app as the
+`api_key` (see [Using the key from the mobile app](#using-the-key-from-the-mobile-app))
+to share the same registration as the app:
+
+```yaml
+waste_collection_schedule:
+  sources:
+    - name: avfallsapp_se
+      args:
+        service_provider: tyreso
+        api_key: <your device ID (Enhets-ID) from the Tyresö app>
+```
+
+## Authentication patterns
+
+Avfallsapp providers fall into three authentication groups. Which one applies
+has been determined by reverse-engineering the municipal apps.
+
+1. **Open registration** (e.g. Söderköping, Motala, Sigtuna, Upplands-Bro): the
+   backend accepts a fresh device ID registered by the integration. Only an
+   `X-App-Identifier` header is needed. `supports_registration: True`.
+2. **User bearer token** (e.g. Vänersborg, Teknik i Väst): registration is
+   closed, and each request must carry a per-install `Authorization: Bearer`
+   token plus a pre-existing device ID. Both the `api_key` (device ID) and the
+   `token` must be supplied by the user. `supports_registration: False`,
+   `requires_token: True`.
+3. **Baked-in app client token** (e.g. Nodra, Tyresö): the app ships a public,
+   non-user-specific client token that must be present on every request. The
+   token is stored in the source, not entered by the user.
+   - **Nodra** sends this token in an `X-App-Token` header. Registration is
+     closed, so the user supplies the device ID (`api_key`).
+   - **Tyresö** sends it as `Authorization: Bearer <token>`. Because the token
+     is present on every request, registration succeeds, so
+     `supports_registration` is `True` — the integration can register a fresh
+     device itself (the user gives a `street_address`) or reuse the app's
+     device ID (`api_key`). The token (`app_bearer_token`) was recovered from
+     `se.nova.Keys.Global.getAuthKey()` in the APK, where it is stored
+     XOR-obfuscated against a salt and decoded at runtime. The app also pins the
+     server certificate, but that is a client-side check and does not affect the
+     integration's outbound requests.
 
 ## How to acquire a valid API_KEY
 

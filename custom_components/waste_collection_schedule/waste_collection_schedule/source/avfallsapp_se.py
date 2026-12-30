@@ -137,6 +137,23 @@ SERVICE_PROVIDERS = {
         # Public client token shipped inside the Nodra app, not a user secret.
         "app_token": "U2lXIFK6e8mVI1kU8V0F9TDpWXhwx3QwsL2t36rZPc8PPtKXmhker6nze73chWyX",
     },
+    "tyreso": {
+        "title": "Tyresö",
+        "url": "https://www.tyreso.se/",
+        "api_url": "https://tyreso.avfallsapp.se/api/nova/v1/",
+        # Registration works as long as the baked-in bearer token (below) is
+        # sent on the request; without it Tyresö answers 401 Unauthenticated.
+        # With the token the integration can register a fresh device itself, so
+        # the user does not need to supply a pre-existing device ID.
+        "supports_registration": True,
+        "requires_token": False,
+        # Public client token shipped inside the Tyresö app (se.tyreso.app).
+        # Tyresö authenticates every request with "Authorization: Bearer <token>"
+        # instead of the X-App-Token header that Nodra uses. This is a baked-in
+        # app key, not a user secret. Recovered from se.nova.Keys.Global.getAuthKey()
+        # in the APK (stored XOR-obfuscated against a salt and decoded at runtime).
+        "app_bearer_token": "MymvVG6ww3RNGsWlvUMvJ4LFi5tIWkZJG3WD0yaQ3235c7ec",
+    },
 }
 
 EXTRA_INFO = [
@@ -181,6 +198,7 @@ class Source:
         self._supports_registration = cfg.get("supports_registration", True)
         self._app_version = cfg.get("app_version")
         self._app_token = cfg.get("app_token")
+        self._app_bearer_token = cfg.get("app_bearer_token")
 
         if self._requires_token and not self._api_key:
             raise SourceArgumentRequired(
@@ -209,7 +227,11 @@ class Source:
             headers["X-App-Identifier"] = self._api_key
 
         if self._requires_token and self._token:
+            # User-supplied bearer token (e.g. recovered from the app's traffic).
             headers["Authorization"] = f"Bearer {self._token}"
+        elif self._app_bearer_token:
+            # Baked-in app client token (e.g. Tyresö) sent on every request.
+            headers["Authorization"] = f"Bearer {self._app_bearer_token}"
 
         return headers
 
@@ -245,11 +267,17 @@ class Source:
             "test": False,
         }
 
+        # Start from the common headers so providers that gate registration
+        # behind a bearer token (e.g. Tyresö) are authenticated; the device ID
+        # is not in self._api_key yet, so set X-App-Identifier explicitly.
+        headers = self._headers()
+        headers["X-App-Identifier"] = device_id
+
         response = requests.post(
             url,
             json=payload,
             timeout=30,
-            headers={"X-App-Identifier": device_id},
+            headers=headers,
         )
 
         if not response.ok:
